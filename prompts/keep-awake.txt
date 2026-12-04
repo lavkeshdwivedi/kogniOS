@@ -1,0 +1,25 @@
+Build me a "keep-awake" skill for Windows: one command that stops the machine from sleeping, blanking the screen or auto-locking during long runs, and one that turns it off. Write it for the agent tool you are running in (a slash command or skill file with a short description saying to use it when a long run must not be interrupted). It has two parts: a PowerShell tray script and the instructions that start and stop it.
+
+The script, keep-awake.ps1, runs on Windows PowerShell with no installs and no admin rights.
+
+It loads System.Windows.Forms and System.Drawing, and takes a named mutex (Local\KeepAwakeTray) first so a second copy exits at once. Every 50 seconds, and once at start, it calls kernel32 SetThreadExecutionState with ES_CONTINUOUS, ES_SYSTEM_REQUIRED and ES_DISPLAY_REQUIRED, then taps F15 down and up with user32 keybd_event. The execution state alone blocks sleep and display timeout but not the idle auto-lock; F15 is a key nothing uses, and it resets the idle timer. Pass the flags as uint32 (cast from a hex string), otherwise PowerShell reads 0x80000000 as a negative number.
+
+It shows a tray icon (a coffee cup, drawn in code or loaded from .ico files beside the script) with the tooltip "Keep Awake: on for hh:mm" and a right-click menu item "Stop keep awake". The icon is black on a light taskbar and white on a dark one: read SystemUsesLightTheme under HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize every 2 seconds, since the taskbar follows the system theme and not the app theme. On exit, in a finally block, stop the timers, dispose the icon and call SetThreadExecutionState with ES_CONTINUOUS alone so normal sleep and lock come back.
+
+The skill takes one optional argument.
+
+With no argument, first check whether the script is already running:
+
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match '-File.*keep-awake\.ps1' }
+
+If it returns a process, reply "Keep awake is already on." Otherwise start it detached and hidden:
+
+Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',"<full path to keep-awake.ps1>"
+
+Quote the path inside the argument if it contains spaces. Then reply "Keep awake on. Run /keep-awake stop or right-click the tray icon to turn it off."
+
+With "stop" or "off", run the same query, pipe it to ForEach-Object { Stop-Process -Id $_.ProcessId -Force }, and reply "Keep awake off."
+
+Keep the $PID exclusion and the -File match exactly. A looser filter such as CommandLine LIKE '%keep-awake.ps1%' matches the checking process itself, reports "already on" when nothing is running, and the screen turns off in the middle of the run.
+
+After writing both files, test them: start, confirm exactly one process matches, start again and confirm it says already on, stop, and confirm no process is left. Report what you actually ran. Tell me if a company policy forces a lock that this cannot override.
