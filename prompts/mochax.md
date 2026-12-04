@@ -17,7 +17,7 @@ The skill takes one optional argument.
 With no argument, first check whether the script is already running:
 
 ```powershell
-Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match '-File.*mochax.ps1' }
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match '-File.*mochax\.ps1' }
 ```
 
 If it returns a process, reply "Mochax is already on." Otherwise start it detached and hidden:
