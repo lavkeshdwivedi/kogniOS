@@ -73,7 +73,10 @@ def test_in_flight_marker_blocks_blind_retry(tmp_path):
 
     def agent_on(ledger):
         return Agent(
-            model=_model(), tools=[send], ledger=ledger, once_tools={"send"},
+            model=_model(),
+            tools=[send],
+            ledger=ledger,
+            once_tools={"send"},
             checkpointer=MemoryCheckpointStore(),
         )
 
@@ -95,7 +98,10 @@ def test_agent_marks_the_action_in_flight_while_it_runs():
         return "ok"
 
     agent = Agent(
-        model=_model(), tools=[peek], ledger=ledger, once_tools={"peek"},
+        model=_model(),
+        tools=[peek],
+        ledger=ledger,
+        once_tools={"peek"},
         checkpointer=MemoryCheckpointStore(),
     )
     tc = {"id": "t", "name": "peek", "input": {"x": "a"}}
@@ -161,7 +167,9 @@ def test_same_turn_duplicates_run_once_and_do_not_trip_the_breaker():
     calls = [{"id": f"t{i}", "name": "send", "input": {"to": "bob"}} for i in range(6)]
     agent = Agent(
         model=_model(ModelResponse(content="", tool_calls=calls), ModelResponse(content="done")),
-        tools=[send], ledger=ActionLedger(":memory:"), once_tools={"send"},
+        tools=[send],
+        ledger=ActionLedger(":memory:"),
+        once_tools={"send"},
         checkpointer=MemoryCheckpointStore(),
     )
     assert agent.run("go", run_id="r") == "done"
@@ -182,8 +190,12 @@ def test_timeout_keeps_the_key_pending_so_a_retry_cannot_double_the_action():
         return "ok"
 
     agent = Agent(
-        model=_model(), tools=[slow], ledger=ledger, once_tools={"slow"},
-        checkpointer=MemoryCheckpointStore(), tool_timeout=0.05,
+        model=_model(),
+        tools=[slow],
+        ledger=ledger,
+        once_tools={"slow"},
+        checkpointer=MemoryCheckpointStore(),
+        tool_timeout=0.05,
     )
     tc = {"id": "t", "name": "slow", "input": {"x": "a"}}
     assert "timed out" in agent._call_tool_sync(tc, "r")
@@ -205,7 +217,10 @@ def test_async_once_tool_runs_once_for_parallel_identical_calls():
     responses = [ModelResponse(content="", tool_calls=calls), ModelResponse(content="done")]
     m.acomplete.side_effect = acomplete
     agent = Agent(
-        model=m, tools=[send], ledger=ActionLedger(":memory:"), once_tools={"send"},
+        model=m,
+        tools=[send],
+        ledger=ActionLedger(":memory:"),
+        once_tools={"send"},
         checkpointer=MemoryCheckpointStore(),
     )
     assert asyncio.run(agent.arun("go", run_id="r")) == "done"
@@ -224,9 +239,7 @@ def test_astream_and_astream_events_hold_text_for_output_guardrails():
 
     m = MagicMock()
     m.astream.side_effect = gen
-    agent = Agent(
-        model=m, output_guardrails=[pii_scrubber()], checkpointer=MemoryCheckpointStore()
-    )
+    agent = Agent(model=m, output_guardrails=[pii_scrubber()], checkpointer=MemoryCheckpointStore())
 
     async def collect():
         plain = "".join([t async for t in agent.astream("q")])
@@ -251,7 +264,10 @@ def test_failed_once_tool_can_retry():
         return "Error: down" if n["i"] == 1 else "ok"
 
     agent = Agent(
-        model=_model(), tools=[flaky], ledger=ledger, once_tools={"flaky"},
+        model=_model(),
+        tools=[flaky],
+        ledger=ledger,
+        once_tools={"flaky"},
         checkpointer=MemoryCheckpointStore(),
     )
     tc = {"id": "t", "name": "flaky", "input": {"x": "a"}}
@@ -328,7 +344,12 @@ def test_trim_never_leaves_an_orphan_tool_result():
         "content": [{"type": "tool_result", "tool_use_id": "1", "content": "x" * 400}],
     }
     agent = Agent(model=_model(), max_context_tokens=150)
-    msgs = [{"role": "user", "content": "q" * 400}, use, res, {"role": "assistant", "content": "a" * 400}]
+    msgs = [
+        {"role": "user", "content": "q" * 400},
+        use,
+        res,
+        {"role": "assistant", "content": "a" * 400},
+    ]
     assert not agent._is_tool_result(agent._trim_messages(msgs)[0])
     # a turn in progress ends on a tool result: its tool call stays with it
     tail = [{"role": "user", "content": "q" * 4000}, use, res]

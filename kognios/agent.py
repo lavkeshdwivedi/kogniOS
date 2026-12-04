@@ -77,7 +77,9 @@ class Agent:
         if self.require_approval and checkpointer is None:
             raise ValueError("require_approval needs a checkpointer so a paused run can be resumed")
         if self.once_tools and (ledger is None or checkpointer is None):
-            raise ValueError("once_tools needs a ledger and a checkpointer (runs are keyed by run_id)")
+            raise ValueError(
+                "once_tools needs a ledger and a checkpointer (runs are keyed by run_id)"
+            )
 
     # ── Guardrail helpers ────────────────────────────────────────────────────
 
