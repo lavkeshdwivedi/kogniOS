@@ -15,7 +15,7 @@ Persistent local memory for Claude. Ask it to remember something in one session 
 
 ## Requirements
 
-[uv](https://docs.astral.sh/uv/) on your PATH. The plugin uses it to download and run the `kognios-mcp` server from PyPI.
+[uv](https://docs.astral.sh/uv/) on your PATH. The plugin uses it to download the `kognios` package from PyPI and run its `kognios-mcp` server. If you have no Python 3.11 or newer, uv also downloads one from GitHub.
 
 ## Examples
 
@@ -25,7 +25,7 @@ Persistent local memory for Claude. Ask it to remember something in one session 
 
 ## Troubleshooting
 
-- **The tools don't appear in your first session.** The first start downloads the package and can take longer than Claude Code waits. Run `uvx --from "kognios[mcp]==1.7.0" kognios-mcp` once in a terminal, press Ctrl+C after it has been idle for a few seconds, then restart Claude Code.
+- **The tools don't appear in your first session.** The first start downloads the package and can take longer than Claude Code waits. Run `uvx --from "kognios[mcp]==1.7.0" python -c "import kognios.mcp.server, mcp.server.fastmcp"` once in a terminal, then restart Claude Code.
 - **`uvx` is not found.** Install uv, then open a new terminal.
 - **"database is locked".** Another session is writing. Try again.
 - **Memory looks empty.** Check whether `KOGNIOS_DB` is set differently between sessions.

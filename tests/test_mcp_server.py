@@ -134,6 +134,46 @@ def test_short_tail_does_not_make_a_duplicate_chunk():
     assert len(_chunk("x" * 2049)) == 2
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "agent.Agent",
+        "models.anthropic.AnthropicModel",
+        "models.chain.ModelChain",
+        "knowledge.numpy_vector.NumpyVectorKnowledge",
+        "storage.sqlite.get_connection",
+        "tools.registry.tool",
+        "memory.long_term.LongTermMemory",
+        "checkpoint.Checkpoint",
+        "plugins.load_plugins",
+    ],
+)
+def test_submodules_are_reachable_after_bare_import(path):
+    subprocess.run([sys.executable, "-c", f"import kognios; kognios.{path}"], check=True)
+
+
+async def test_recall_says_when_facts_are_left_out(server):
+    for i in range(300):
+        await call(server, "remember", key=f"key-{i:03d}-" + "k" * 100, value="v")
+    assert "more facts" in await call(server, "recall")
+
+
+async def test_label_matches_words_deep_in_a_long_note(server):
+    await call(server, "save_note", label="zanzibar", text="filler " * 800 + "needle")
+    assert "needle" in await call(server, "search_notes", query="zanzibar needle")
+    assert await call(server, "search_notes", query="\x00") == ""
+
+
+async def test_deleted_note_leaves_no_trace_in_the_file(server, db):
+    if sqlite3.sqlite_version_info < (3, 42):
+        pytest.skip("FTS5 secure-delete needs SQLite 3.42")
+    await call(server, "save_note", label="s", text="xylophonequartz")
+    await call(server, "delete_note", label="s")
+    get_connection(db).execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    with open(db, "rb") as f:
+        assert b"xylophonequartz" not in f.read()
+
+
 def test_server_import_does_not_load_model_sdks():
     code = "import sys, kognios.mcp.server; assert not {'anthropic', 'openai'} & set(sys.modules)"
     subprocess.run([sys.executable, "-c", code], check=True)

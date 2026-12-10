@@ -91,12 +91,12 @@ class SQLiteCheckpointStore:
         self._conn = get_connection(db_path)
 
     def save(self, cp: Checkpoint) -> None:
-        self._conn.execute(
-            "INSERT OR REPLACE INTO agent_checkpoints (run_id, seq, status, state, created_at) "
-            "VALUES (?, COALESCE((SELECT MAX(seq) FROM agent_checkpoints WHERE run_id = ?), 0) + 1, ?, ?, ?)",
-            (cp.run_id, cp.run_id, cp.status, json.dumps(asdict(cp)), cp.created_at),
-        )
-        self._conn.commit()
+        with self._conn:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO agent_checkpoints (run_id, seq, status, state, created_at) "
+                "VALUES (?, COALESCE((SELECT MAX(seq) FROM agent_checkpoints WHERE run_id = ?), 0) + 1, ?, ?, ?)",
+                (cp.run_id, cp.run_id, cp.status, json.dumps(asdict(cp)), cp.created_at),
+            )
 
     def load(self, run_id: str) -> Checkpoint | None:
         row = self._conn.execute(

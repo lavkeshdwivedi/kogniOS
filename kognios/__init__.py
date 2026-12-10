@@ -3,6 +3,8 @@
 from importlib import import_module
 from typing import TYPE_CHECKING
 
+from ._lazy import load_submodule
+
 try:
     from importlib.metadata import version
 
@@ -127,7 +129,7 @@ __all__ = [
 def __getattr__(name: str):
     module = _MODULE_FOR.get(name)
     if module is None:
-        raise AttributeError(f"module 'kognios' has no attribute {name!r}")
+        return load_submodule(__name__, name)
     value = getattr(import_module(module, __name__), name)
     globals()[name] = value
     return value
