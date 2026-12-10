@@ -7,7 +7,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+---
+
+## [1.7.0] - 2026-12-10
+
 ### Added
+- **MCP server and Claude plugin**: `kognios-mcp` gives Claude persistent local memory (`remember`, `recall`, `forget`, `save_note`, `search_notes`, `delete_note`) in one SQLite database. The plugin lives in `plugin/`. Needs the `mcp` extra, now `mcp>=1.23,<2`.
+- `SQLiteKnowledge.replace(label, text)`, `delete(label)` and `search_words(text)`. `replace` stores text literally, without reading files or fetching URLs.
+- `import kognios` now loads submodules on first use, so it starts much faster.
+- A failed SQLite write now rolls back instead of leaving the connection locked, processes can create the same database at once, and a short tail no longer produces a duplicate chunk.
 - **Checkpoints and resume**: `Agent(checkpointer=...)` with `run(message, run_id=...)` saves the run after every step (`MemoryCheckpointStore`, or `SQLiteCheckpointStore` on the same SQLite file as memory and knowledge). Calling `run` again with the same `run_id` continues from the last saved step, returns the saved result if the run finished, and never re-runs a tool that already ran. `store.history(run_id)` returns every step.
 - **Approval gate**: `Agent(require_approval={"tool_name"})` pauses a run before any listed tool executes and raises `ApprovalRequired`. `agent.resume(run_id, decisions)` approves, rejects (the model is told), or approves with edited arguments. A paused turn holds back all of its tool calls, so a resume cannot repeat a side effect.
 - New `agent_checkpoints` table, created automatically by the existing SQLite migration.

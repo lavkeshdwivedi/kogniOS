@@ -1,0 +1,14 @@
+{
+  "name": "kognios-memory",
+  "version": "0.1.0",
+  "description": "Persistent local memory for Claude: save facts and notes in a SQLite database on your machine, when you ask, and look them up in later sessions.",
+  "author": { "name": "Lavkesh Dwivedi", "url": "https://lavkesh.com" },
+  "homepage": "https://github.com/lavkeshdwivedi/kogniOS",
+  "repository": "https://github.com/lavkeshdwivedi/kogniOS",
+  "supportUrl": "https://github.com/lavkeshdwivedi/kogniOS/issues",
+  "privacyPolicyUrl": "https://github.com/lavkeshdwivedi/kogniOS/blob/main/plugin/PRIVACY.md",
+  "license": "MIT",
+  "icon": "./icon.png",
+  "network": { "hosts": ["pypi.org", "files.pythonhosted.org", "github.com"] },
+  "keywords": ["memory", "sqlite", "notes", "mcp"]
+}
