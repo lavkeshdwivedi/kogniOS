@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import sqlite3
+import time
+from collections.abc import Callable
 
 _connections: dict[str, sqlite3.Connection] = {}
 
@@ -14,11 +16,25 @@ def get_connection(db_path: str = "kognios.db") -> sqlite3.Connection:
         return conn
     if db_path not in _connections:
         conn = sqlite3.connect(db_path, check_same_thread=False)
-        conn.execute("PRAGMA journal_mode=WAL")
+        _retry_while_locked(lambda: conn.execute("PRAGMA journal_mode=WAL"))
         conn.execute("PRAGMA foreign_keys=ON")
-        run_migrations(conn)
+        conn.execute("PRAGMA secure_delete=ON")
+        _retry_while_locked(lambda: run_migrations(conn))
         _connections[db_path] = conn
     return _connections[db_path]
+
+
+def _retry_while_locked(step: Callable[[], object], attempts: int = 50) -> None:
+    # Processes opening a new database together can collide. SQLite does not wait on
+    # the WAL switch, so retry it here.
+    for attempt in range(attempts):
+        try:
+            step()
+            return
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc) or attempt == attempts - 1:
+                raise
+            time.sleep(0.1)
 
 
 def run_migrations(conn: sqlite3.Connection) -> None:
@@ -44,5 +60,10 @@ def run_migrations(conn: sqlite3.Connection) -> None:
     # Add embedding column if it doesn't exist yet
     cols = [r[1] for r in conn.execute("PRAGMA table_info(long_term_memory)").fetchall()]
     if "embedding" not in cols:
-        conn.execute("ALTER TABLE long_term_memory ADD COLUMN embedding BLOB")
+        try:
+            conn.execute("ALTER TABLE long_term_memory ADD COLUMN embedding BLOB")
+        except sqlite3.OperationalError as exc:
+            # Another process added it between the check and the ALTER.
+            if "duplicate column name" not in str(exc):
+                raise
     conn.commit()
