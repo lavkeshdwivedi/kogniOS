@@ -47,6 +47,16 @@ class SQLiteKnowledge(KnowledgeBase):
         self._conn.commit()
         return len(chunks)
 
+    def add(self, text: str, label: str = "note") -> int:
+        """Index text exactly as given. Unlike load, never reads a file or fetches a URL."""
+        chunks = _chunk(text)
+        self._conn.executemany(
+            "INSERT INTO knowledge_chunks(chunk, source) VALUES (?, ?)",
+            [(c, label[:200]) for c in chunks],
+        )
+        self._conn.commit()
+        return len(chunks)
+
     def search(self, query: str, top_k: int = 5) -> list[str]:
         safe_query = query.replace('"', '""')
         rows = self._conn.execute(

@@ -404,6 +404,16 @@ with MCPClient.stdio("uvx", ["mcp-server-filesystem", "."]).sync() as mcp:
 
 Install the optional dep: `pip install 'kognios[mcp]'`
 
+### Use Kogni·OS memory from Claude
+
+`kognios-mcp` is an MCP server that gives Claude memory that persists between sessions, stored in `~/.kognios/claude.db` (override with `KOGNIOS_DB`).
+
+```bash
+claude mcp add kognios -- uvx --from "kognios[mcp]>=1.7.0" kognios-mcp
+```
+
+The same server is packaged as a Claude plugin in [`plugin/`](plugin/).
+
 ---
 
 ## Built-in tools
