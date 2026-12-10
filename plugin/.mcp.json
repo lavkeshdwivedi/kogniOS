@@ -2,7 +2,7 @@
   "mcpServers": {
     "kognios": {
       "command": "uvx",
-      "args": ["--from", "kognios[mcp]>=1.7.0", "kognios-mcp"]
+      "args": ["--from", "kognios[mcp]==1.7.0", "kognios-mcp"]
     }
   }
 }
