@@ -51,9 +51,10 @@ class SQLiteKnowledge(KnowledgeBase):
     def replace(self, label: str, text: str) -> int:
         """Store text under label exactly as given, replacing what was there.
 
-        Unlike load, never reads a file or fetches a URL.
+        Unlike load, never reads a file or fetches a URL. Every chunk starts with the
+        label, so a search can combine the label with words from anywhere in the text.
         """
-        chunks = _chunk(text)
+        chunks = [f"{label}\n{c}" for c in _chunk(text)]
         with self._conn:
             self._conn.execute("DELETE FROM knowledge_chunks WHERE source = ?", (label,))
             self._insert(chunks, label)
@@ -78,7 +79,7 @@ class SQLiteKnowledge(KnowledgeBase):
     def search_words(self, text: str, top_k: int = 5) -> list[tuple[str, str]]:
         """Return (label, chunk) pairs containing every word of text, taken literally."""
         # Quoting each word stops FTS5 reading punctuation or AND/OR/NOT as syntax.
-        words = [w for w in text.split() if any(c.isalnum() for c in w)]
+        words = [w for w in text.replace("\x00", " ").split() if any(c.isalnum() for c in w)]
         if not words:
             return []
         query = " ".join('"' + w.replace('"', '""') + '"' for w in words)

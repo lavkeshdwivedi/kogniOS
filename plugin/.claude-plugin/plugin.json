@@ -9,6 +9,6 @@
   "privacyPolicyUrl": "https://github.com/lavkeshdwivedi/kogniOS/blob/main/plugin/PRIVACY.md",
   "license": "MIT",
   "icon": "./icon.png",
-  "network": { "hosts": ["pypi.org", "files.pythonhosted.org"] },
+  "network": { "hosts": ["pypi.org", "files.pythonhosted.org", "github.com"] },
   "keywords": ["memory", "sqlite", "notes", "mcp"]
 }

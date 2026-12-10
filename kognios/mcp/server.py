@@ -7,10 +7,12 @@ Run with ``kognios-mcp`` (stdio). Data stays in one SQLite database, by default
 from __future__ import annotations
 
 import os
+import sqlite3
 from pathlib import Path
 
 from ..knowledge.sqlite_fts import SQLiteKnowledge
 from ..memory.long_term import LongTermMemory
+from ..storage.sqlite import get_connection
 
 MAX_FACT_CHARS = 4_000
 MAX_NOTE_CHARS = 100_000
@@ -42,6 +44,20 @@ def _required(name: str, text: str, limit: int) -> str:
     return text
 
 
+def _scrub_deleted_notes(path: str) -> None:
+    # PRAGMA secure_delete does not reach the full-text index, which has its own switch.
+    conn = get_connection(path)
+    try:
+        with conn:
+            conn.execute(
+                "INSERT INTO knowledge_chunks(knowledge_chunks, rank) VALUES ('secure-delete', 1)"
+            )
+    except sqlite3.OperationalError as exc:
+        # SQLite older than 3.42 does not have the option.
+        if "locked" in str(exc):
+            raise
+
+
 def build_server(db_path: str | None = None):
     try:
         from mcp.server.fastmcp import FastMCP
@@ -54,6 +70,7 @@ def build_server(db_path: str | None = None):
     path = db_path or default_db_path()
     memory = LongTermMemory(path)
     notes = SQLiteKnowledge(path)
+    _scrub_deleted_notes(path)
     server = FastMCP("kognios-memory")
 
     def read_only(title: str) -> ToolAnnotations:
@@ -66,7 +83,10 @@ def build_server(db_path: str | None = None):
 
     @server.tool(annotations=destructive("Remember a fact"))
     def remember(key: str, value: str) -> str:
-        """Save a short fact under a key. An existing fact with the same key is replaced."""
+        """Save a short fact under a key. An existing fact with the same key is replaced.
+
+        Use only when the user asks you to remember something.
+        """
         _required("key", key, MAX_LABEL_CHARS)
         memory.store(key, _required("value", value, MAX_FACT_CHARS))
         return f"Saved '{key}'."
@@ -75,17 +95,20 @@ def build_server(db_path: str | None = None):
     def recall(key: str = "") -> dict[str, str]:
         """Return the fact stored under key, or all facts when key is empty.
 
-        A long list is cut short: facts that do not fit have an empty value, so recall
-        them one at a time by key.
+        Use when the user asks what was saved earlier. In a long list, facts that do
+        not fit have an empty value (recall them by key), and an entry named
+        "(not listed)" says how many more there are.
         """
         if key:
             value = memory.recall(key)
             return {} if value is None else {key: value}
         facts: dict[str, str] = {}
         used = 0
-        for name, value in memory.all_facts().items():
+        everything = memory.all_facts()
+        for name, value in everything.items():
             used += len(name)
             if used > MAX_RECALL_CHARS:
+                facts["(not listed)"] = f"{len(everything) - len(facts)} more facts"
                 break
             fits = used + len(value) <= MAX_RECALL_CHARS
             facts[name] = value if fits else ""
@@ -94,7 +117,7 @@ def build_server(db_path: str | None = None):
 
     @server.tool(annotations=destructive("Forget a fact"))
     def forget(key: str) -> str:
-        """Delete the fact stored under key."""
+        """Delete the fact stored under key. Use only when the user asks you to forget it."""
         if memory.recall(key) is None:
             return f"Nothing saved under '{key}'."
         memory.delete(key)
@@ -102,22 +125,27 @@ def build_server(db_path: str | None = None):
 
     @server.tool(annotations=destructive("Save a note"))
     def save_note(label: str, text: str) -> str:
-        """Save longer text under a label. A note with the same label is replaced."""
+        """Save longer text under a label. A note with the same label is replaced.
+
+        Use only when the user asks you to save it.
+        """
         _required("label", label, MAX_LABEL_CHARS)
         _required("text", text, MAX_NOTE_CHARS)
-        # The label goes into the text as well, so that searching for it finds the note.
-        notes.replace(label, f"{label}\n{text}")
+        notes.replace(label, text)
         return f"Saved note '{label}'."
 
     @server.tool(annotations=read_only("Search notes"))
     def search_notes(query: str, top_k: int = 5) -> list[dict[str, str]]:
-        """Search saved notes. All words must appear in the same passage of a note."""
+        """Search saved notes. All words must appear in the same passage of a note.
+
+        Use when the user asks about something they saved earlier.
+        """
         hits = notes.search_words(query, top_k=max(1, min(top_k, 20)))
         return [{"label": label, "text": text} for label, text in hits]
 
     @server.tool(annotations=destructive("Delete a note"))
     def delete_note(label: str) -> str:
-        """Delete the note saved under label."""
+        """Delete the note saved under label. Use only when the user asks for that."""
         if not notes.delete(label):
             return f"No note labelled '{label}'."
         return f"Deleted note '{label}'."
