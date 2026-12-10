@@ -409,7 +409,7 @@ Install the optional dep: `pip install 'kognios[mcp]'`
 `kognios-mcp` is an MCP server that gives Claude memory that persists between sessions, stored in `~/.kognios/claude.db` (override with `KOGNIOS_DB`).
 
 ```bash
-claude mcp add kognios -- uvx --from "kognios[mcp]>=1.7.0" kognios-mcp
+claude mcp add kognios -- uvx --from "kognios[mcp]==1.7.0" kognios-mcp
 ```
 
 The same server is packaged as a Claude plugin in [`plugin/`](plugin/).

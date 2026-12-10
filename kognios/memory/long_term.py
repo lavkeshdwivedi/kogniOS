@@ -20,14 +20,16 @@ class LongTermMemory:
         if self.embed_fn is not None:
             vec = self.embed_fn([value])[0]
             embedding_blob = json.dumps(vec).encode()
-        self._conn.execute(
-            "INSERT INTO long_term_memory(key, value, updated_at, embedding)"
-            " VALUES (?, ?, datetime('now'), ?)"
-            " ON CONFLICT(key) DO UPDATE SET"
-            " value=excluded.value, updated_at=excluded.updated_at, embedding=excluded.embedding",
-            (key, value, embedding_blob),
-        )
-        self._conn.commit()
+        # The context manager rolls back on failure, so a lock error cannot leave
+        # the shared connection stuck inside a transaction.
+        with self._conn:
+            self._conn.execute(
+                "INSERT INTO long_term_memory(key, value, updated_at, embedding)"
+                " VALUES (?, ?, datetime('now'), ?)"
+                " ON CONFLICT(key) DO UPDATE SET value=excluded.value,"
+                " updated_at=excluded.updated_at, embedding=excluded.embedding",
+                (key, value, embedding_blob),
+            )
 
     def recall(self, key: str) -> str | None:
         row = self._conn.execute(
@@ -87,8 +89,8 @@ class LongTermMemory:
         return [(keys[i], values[i]) for i in top_idx]
 
     def delete(self, key: str) -> None:
-        self._conn.execute("DELETE FROM long_term_memory WHERE key = ?", (key,))
-        self._conn.commit()
+        with self._conn:
+            self._conn.execute("DELETE FROM long_term_memory WHERE key = ?", (key,))
 
     def remember(self, key: str, value: str) -> None:
         """Alias for store()."""
