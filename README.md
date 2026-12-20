@@ -485,10 +485,14 @@ client.chat.completions.create(model="kognios", messages=[{"role": "user", "cont
 ```
 
 Whatever model a request names, the chain answers; the model that did is in `system_fingerprint`
-and the `x-kognios-model` header. Tools and tool results pass through, and `stream: true` works
-(the answer is produced first, then streamed, so a fallback never cuts a stream short). With no
-free-tier keys set, the Ollama models answer everything. Anthropic is left out unless `--paid`,
-because requests are passed through in OpenAI format.
+and the `x-kognios-model` header. Requests pass through unchanged to the first model that accepts
+them and stream token by token; a fallback happens only before the first token. The gateway learns
+as it goes: a bad key or no credit retires a model, a 429 cools it down, a "request too large"
+skips that model for requests that size, and local models are skipped for prompts over
+`--local-max-tokens`. `GET /health` shows what was refused. Set `GEMINI_MODELS`,
+`CEREBRAS_MODELS` and so on to reorder a provider's models, for example lite models first for
+speed. With no free-tier keys set, the Ollama models answer everything. Anthropic is left out unless
+`--paid`, because requests are passed through in OpenAI format.
 
 ---
 

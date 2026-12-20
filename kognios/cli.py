@@ -424,7 +424,9 @@ def serve(
     help="Local Ollama model to fall back to, repeatable. Default: OLLAMA_MODELS (comma separated).",
 )
 @click.option(
-    "--preferred", default=None, help="Provider to try first: groq, gemini, together, xai, ollama."
+    "--preferred",
+    default=None,
+    help="Provider to try first: groq, cerebras, gemini, mistral, openrouter, together, xai, ollama.",
 )
 @click.option(
     "--paid",
@@ -438,7 +440,14 @@ def serve(
     type=float,
     help="Seconds between outbound calls.",
 )
-def gateway(host, port, key, ollama_models, preferred, paid, min_interval):
+@click.option(
+    "--local-max-tokens",
+    default=6000,
+    show_default=True,
+    type=int,
+    help="Skip local (Ollama) models for prompts larger than this; a CPU takes minutes on them.",
+)
+def gateway(host, port, key, ollama_models, preferred, paid, min_interval, local_max_tokens):
     """Serve the free-tier-first model chain as an OpenAI-compatible API.
 
     Point any OpenAI client at http://HOST:PORT/v1. Groq, Gemini, Together and xAI are used for
@@ -485,7 +494,9 @@ def gateway(host, port, key, ollama_models, preferred, paid, min_interval):
         click.style(f"Kognios gateway on http://{host}:{port}/v1  ({len(names)} models)", fg="cyan")
     )
     click.echo(click.style("  " + " -> ".join(names), fg="bright_black"))
-    uvicorn.run(create_app(chain, api_key=key), host=host, port=port)
+    uvicorn.run(
+        create_app(chain, api_key=key, local_max_tokens=local_max_tokens), host=host, port=port
+    )
 
 
 def main():
