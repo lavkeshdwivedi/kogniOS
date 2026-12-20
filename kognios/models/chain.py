@@ -405,6 +405,7 @@ def free_tier_chain(
     openrouter_models: list[str] | None = None,
     anthropic_models: list[str] | None = None,
     ollama_models: list[str] | None = None,
+    remote_ollama_models: list[str] | None = None,
     paid: bool = True,
     **model_kwargs,
 ) -> ModelChain:
@@ -424,6 +425,11 @@ def free_tier_chain(
     or the comma-separated OLLAMA_MODELS env var (none by default), served from
     OLLAMA_BASE_URL (default http://localhost:11434/v1). With no API keys at all,
     a chain with Ollama models still answers. paid=False leaves Anthropic out.
+
+    A second Ollama on another machine, such as a laptop with a GPU, goes first when
+    OLLAMA_REMOTE_URL is set: its models come from remote_ollama_models or
+    OLLAMA_REMOTE_MODELS. It fails fast while that machine is off, so the rest of the chain
+    answers as before. OLLAMA_REMOTE_FIRST=0 puts it just before the local Ollama instead.
 
     This is a quality tradeoff, not just a cost optimization: the free-tier
     providers rarely error or rate-limit on typical workloads, so they end
@@ -453,12 +459,20 @@ def free_tier_chain(
         return listed or default
 
     from .anthropic import AnthropicModel
-    from .ollama import OllamaModel
+    from .ollama import OllamaModel, RemoteOllamaModel
 
     if ollama_models is None:
         ollama_models = [
             m.strip() for m in os.environ.get("OLLAMA_MODELS", "").split(",") if m.strip()
         ]
+
+    remote_url = os.environ.get("OLLAMA_REMOTE_URL", "").strip()
+    if remote_ollama_models is None:
+        remote_ollama_models = (
+            [m.strip() for m in os.environ.get("OLLAMA_REMOTE_MODELS", "").split(",") if m.strip()]
+            if remote_url
+            else []
+        )
 
     groq_pool = _pool(groq_models, "GROQ_MODELS", _GROQ_MODELS)
     gemini_pool = _pool(gemini_models, "GEMINI_MODELS", _GEMINI_MODELS)
@@ -479,6 +493,11 @@ def free_tier_chain(
         "anthropic",
         "ollama",
     ]
+    if remote_ollama_models:
+        if os.environ.get("OLLAMA_REMOTE_FIRST", "1").strip().lower() in ("0", "false", "no"):
+            provider_order.insert(provider_order.index("ollama"), "ollama_remote")
+        else:
+            provider_order.insert(0, "ollama_remote")
     if not paid:
         provider_order.remove("anthropic")
     if preferred and preferred in provider_order:
@@ -518,6 +537,11 @@ def free_tier_chain(
             for key in collect_keys("ANTHROPIC_API_KEY"):
                 for name in anthropic_pool:
                     models.append(AnthropicModel(model=name, api_key=key, **model_kwargs))
+        elif provider == "ollama_remote":
+            for name in remote_ollama_models:
+                models.append(
+                    RemoteOllamaModel(model=name, base_url=remote_url or None, **model_kwargs)
+                )
         elif provider == "ollama":
             for name in ollama_models:
                 models.append(OllamaModel(model=name, **model_kwargs))

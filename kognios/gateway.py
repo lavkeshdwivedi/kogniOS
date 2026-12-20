@@ -26,6 +26,7 @@ Requires: pip install 'kognios[serve]'
 """
 
 import asyncio
+import contextlib
 import hmac
 import json
 import re
@@ -60,6 +61,49 @@ def estimate_tokens(messages: list, tools: list | None) -> int:
 
 def _is_local(model) -> bool:
     return type(model).__name__ == "OllamaModel"
+
+
+UNREACHABLE_COOLDOWN = 30.0
+PROBE_EVERY = 15.0
+
+
+def _unreachable(exc: Exception) -> bool:
+    """A connection that never opened or timed out, as opposed to an answer refusing the call."""
+    names = {c.__name__ for c in type(exc).__mro__}
+    return bool(names & {"APIConnectionError", "APITimeoutError", "ConnectError", "ConnectTimeout"})
+
+
+def _remote(model) -> bool:
+    return hasattr(model, "root_url")
+
+
+async def probe_remote(router: "Router", client=None) -> dict[str, bool]:
+    """Ask each remote Ollama for /api/version; mark it cooling while it doesn't answer."""
+    import httpx
+
+    status: dict[str, bool] = {}
+    roots: dict[str, list] = {}
+    for m in router.models:
+        if _remote(m) and id(m) not in router.dead:
+            roots.setdefault(m.root_url, []).append(m)
+    own = client is None
+    client = client or httpx.AsyncClient(timeout=httpx.Timeout(2.0))
+    try:
+        for root, models in roots.items():
+            try:
+                up = (await client.get(f"{root}/api/version")).status_code == 200
+            except Exception:
+                up = False
+            status[root] = up
+            for m in models:
+                if up:
+                    router.cooling.pop(id(m), None)
+                else:
+                    router.cooling[id(m)] = time.time() + UNREACHABLE_COOLDOWN
+    finally:
+        if own:
+            await client.aclose()
+    return status
 
 
 def _family(model) -> tuple:
@@ -113,6 +157,9 @@ class Router:
             return False
         if size >= self.too_small.get(_family(m), 1 << 62):
             return False
+        limit = getattr(m, "max_prompt_tokens", None)
+        if limit is not None and size > limit:
+            return False
         return not (_is_local(m) and size > self.local_max_tokens)
 
     def candidates(self, size: int) -> list:
@@ -133,6 +180,9 @@ class Router:
         elif code == 413 or (code == 400 and _CONTEXT_400.search(msg)):
             fam = _family(model)
             self.too_small[fam] = min(size, self.too_small.get(fam, 1 << 62))
+        elif code is None and _unreachable(exc):
+            # A machine that is off or away: skip it until the probe sees it again.
+            self.cooling[id(model)] = time.time() + UNREACHABLE_COOLDOWN
         return f"{getattr(model, 'model', type(model).__name__)}: {code or type(exc).__name__}"
 
 
@@ -256,9 +306,26 @@ def create_app(
     from fastapi import Depends, FastAPI, Header, HTTPException, Request
     from fastapi.responses import JSONResponse, StreamingResponse
 
-    app = FastAPI(title="Kognios gateway", version="1.1")
     router = Router(chain, local_max_tokens=local_max_tokens)
     log = []  # last refusals, for /health
+    remote_status: dict[str, bool] = {}
+
+    async def probe_loop():
+        while True:
+            remote_status.update(await probe_remote(router))
+            await asyncio.sleep(PROBE_EVERY)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app):
+        task = None
+        if any(_remote(m) for m in router.models):
+            remote_status.update(await probe_remote(router))
+            task = asyncio.create_task(probe_loop())
+        yield
+        if task:
+            task.cancel()
+
+    app = FastAPI(title="Kognios gateway", version="1.2", lifespan=lifespan)
 
     def check_key(authorization: str | None = Header(default=None)) -> None:
         if not api_key:
@@ -273,6 +340,7 @@ def create_app(
             "status": "ok",
             "models": [getattr(m, "model", type(m).__name__) for m in router.models],
             "retired": len(router.dead),
+            "remote_ollama": {root: ("up" if up else "down") for root, up in remote_status.items()},
             "too_small": {f"{k[0]}:{k[1]}": v for k, v in router.too_small.items()},
             "recent_refusals": log[-10:],
         }

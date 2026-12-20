@@ -13,6 +13,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - The gateway streams for real: the first model that accepts streams straight through, and a fallback happens only before the first token. It retires a model on 401/402/403/404, cools it on 429, marks a model family too small for a request size on 413 (or a context-length 400), and skips local models for prompts over `--local-max-tokens`. `/health` shows what was refused.
 - New free-tier providers: `CerebrasModel`, `OpenRouterModel`, and `MistralModel` now takes `api_key`. `free_tier_chain()` orders them Groq, Cerebras, Gemini, Mistral, OpenRouter, Together, xAI, Anthropic, Ollama, and every provider's model list can be set with `<PROVIDER>_MODELS`.
 - `ModelChain` treats 402 (payment required) as a dead model.
+- A second Ollama on another machine, such as a GPU laptop that isn't always on: `OLLAMA_REMOTE_URL` and `OLLAMA_REMOTE_MODELS` (or `kognios gateway --remote-ollama URL --remote-model M`) put `RemoteOllamaModel` first in the chain (`OLLAMA_REMOTE_FIRST=0` puts it just before the local Ollama). It connects with a two-second timeout and no retries, takes prompts up to `OLLAMA_REMOTE_MAX_TOKENS` (default 32000), and the gateway probes it every 15 seconds, skipping it while it is down. `/health` shows it as up or down.
 
 ---
 

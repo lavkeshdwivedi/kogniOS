@@ -494,6 +494,16 @@ skips that model for requests that size, and local models are skipped for prompt
 speed. With no free-tier keys set, the Ollama models answer everything. Anthropic is left out unless
 `--paid`, because requests are passed through in OpenAI format.
 
+An Ollama on another machine, such as a laptop with a GPU, can go first while it is on:
+
+```bash
+OLLAMA_REMOTE_URL=http://gpu-laptop:11434 OLLAMA_REMOTE_MODELS=qwen3:8b kognios gateway --ollama qwen3:4b
+```
+
+The gateway checks it every 15 seconds and skips it while it doesn't answer, so a laptop that is
+asleep or away costs nothing. Prompts over `OLLAMA_REMOTE_MAX_TOKENS` (default 32000) go past it;
+match that to the context length its server runs with (`OLLAMA_CONTEXT_LENGTH` on that machine).
+
 ---
 
 ## Checkpoints and approvals

@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import uuid
 
+import os
+
 import click
 
 from .agent import Agent
@@ -424,6 +426,19 @@ def serve(
     help="Local Ollama model to fall back to, repeatable. Default: OLLAMA_MODELS (comma separated).",
 )
 @click.option(
+    "--remote-ollama",
+    "remote_url",
+    envvar="OLLAMA_REMOTE_URL",
+    default=None,
+    help="Ollama on another machine (a GPU laptop), tried first while it answers. Env OLLAMA_REMOTE_URL.",
+)
+@click.option(
+    "--remote-model",
+    "remote_models",
+    multiple=True,
+    help="Model on the remote Ollama, repeatable. Default: OLLAMA_REMOTE_MODELS (comma separated).",
+)
+@click.option(
     "--preferred",
     default=None,
     help="Provider to try first: groq, cerebras, gemini, mistral, openrouter, together, xai, ollama.",
@@ -447,7 +462,18 @@ def serve(
     type=int,
     help="Skip local (Ollama) models for prompts larger than this; a CPU takes minutes on them.",
 )
-def gateway(host, port, key, ollama_models, preferred, paid, min_interval, local_max_tokens):
+def gateway(
+    host,
+    port,
+    key,
+    ollama_models,
+    remote_url,
+    remote_models,
+    preferred,
+    paid,
+    min_interval,
+    local_max_tokens,
+):
     """Serve the free-tier-first model chain as an OpenAI-compatible API.
 
     Point any OpenAI client at http://HOST:PORT/v1. Groq, Gemini, Together and xAI are used for
@@ -470,10 +496,13 @@ def gateway(host, port, key, ollama_models, preferred, paid, min_interval, local
     from .gateway import create_app
     from .models.chain import free_tier_chain
 
+    if remote_url:
+        os.environ["OLLAMA_REMOTE_URL"] = remote_url
     chain = free_tier_chain(
         preferred=preferred,
         min_interval=min_interval,
         ollama_models=list(ollama_models) or None,
+        remote_ollama_models=list(remote_models) or None,
         paid=paid,
     )
     if not chain.models:
