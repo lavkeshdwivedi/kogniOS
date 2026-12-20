@@ -249,7 +249,7 @@ def test_free_tier_chain_order(monkeypatch):
         anthropic_models=["a"],
         ollama_models=["q"],
     )
-    assert [m.model for m in chain.models] == ["g", "cb", "nv", "ge", "mi", "or", "a", "q"]
+    assert [m.model for m in chain.models] == ["g", "cb", "or", "ge", "nv", "mi", "a", "q"]
     assert "a" not in [m.model for m in free_tier_chain(groq_models=["g"], paid=False).models]
 
 

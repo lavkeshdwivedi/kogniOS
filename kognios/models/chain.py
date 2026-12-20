@@ -46,12 +46,13 @@ _MISTRAL_MODELS = [
     "mistral-small-latest",
 ]
 
-# Free endpoints on build.nvidia.com, strongest first. All take tools.
+# Free endpoints on build.nvidia.com, strongest first, with the fast Qwen4 last: the big ones
+# queue on the free tier, and NvidiaModel gives up on them after NVIDIA_TIMEOUT seconds.
 _NVIDIA_MODELS = [
     "moonshotai/kimi-k3.1-pro",
-    "nvidia/nemotron-3-ultra-550b-a55b",
     "z-ai/glm-5.3-flash",
     "minimaxai/minimax-m3.1-flash",
+    "qwen/qwen4-35b-a3b",
 ]
 
 # OpenRouter's ':free' list changes often; openrouter/free routes to whichever free model is up.
@@ -426,10 +427,12 @@ def free_tier_chain(
     per (key, model_name) pair so each has its own cooldown bucket: a 429
     on key1/model-A does not block key2/model-A.
 
-    Default provider order: Groq -> Cerebras -> NVIDIA -> Gemini -> Mistral -> OpenRouter ->
-    Together -> xAI -> Anthropic -> Ollama. NVIDIA (NVIDIA_API_KEY) and OpenRouter are the free
-    tiers with the strongest models; Cerebras and Mistral are paid or trial-only now, so they only
-    join when their keys are set. Each provider's model list can be replaced with a comma-separated
+    Default provider order: Groq -> Cerebras -> OpenRouter -> Gemini -> NVIDIA -> Mistral ->
+    Together -> xAI -> Anthropic -> Ollama. OpenRouter's free GLM 5.3 is the strongest free model
+    that answers quickly (a 30k-token request with tools in 3-10 s), but only 50 requests a day,
+    after which its 429s pass requests on to Gemini. NVIDIA (NVIDIA_API_KEY) has strong models
+    too, but they queue, so it comes after Gemini. Cerebras and Mistral are paid or trial-only now,
+    so they only join when their keys are set. Each provider's model list can be replaced with a comma-separated
     <PROVIDER>_MODELS env var (GROQ_MODELS, GEMINI_MODELS, CEREBRAS_MODELS, ...).
     Pass preferred="gemini" to promote that provider to the front.
 
@@ -494,15 +497,15 @@ def free_tier_chain(
     anthropic_pool = _pool(anthropic_models, "ANTHROPIC_MODELS", _ANTHROPIC_MODELS)
 
     # Fastest first: Groq and Cerebras answer in well under a second but cap request size on their
-    # free tiers. NVIDIA comes next for its stronger models; Gemini, Mistral and OpenRouter take
-    # long prompts.
+    # free tiers. OpenRouter's GLM 5.3 is the strongest that still answers in seconds; Gemini takes
+    # what its daily cap leaves. NVIDIA's big models queue, so they come after.
     provider_order = [
         "groq",
         "cerebras",
-        "nvidia",
-        "gemini",
-        "mistral",
         "openrouter",
+        "gemini",
+        "nvidia",
+        "mistral",
         "together",
         "xai",
         "anthropic",

@@ -8,9 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
-- `NvidiaModel` for NVIDIA NIM's free endpoints (build.nvidia.com, `NVIDIA_API_KEY`), which serve stronger models than the Groq and Gemini free tiers: Kimi K3.1 Pro, Nemotron 3 Ultra, GLM 5.3 Flash and MiniMax M3.1 Flash by default. `free_tier_chain()` tries it after Groq and Cerebras, before Gemini.
+- `NvidiaModel` for NVIDIA NIM's free endpoints (build.nvidia.com, `NVIDIA_API_KEY`), which serve stronger models than the Groq and Gemini free tiers: Kimi K3.1 Pro, GLM 5.3 Flash, MiniMax M3.1 Flash and Qwen4 35B by default. Those endpoints queue on the free tier, so a call that sends nothing for `NVIDIA_TIMEOUT` seconds (default 20) gives up without retries and the chain moves on.
 
 ### Changed
+- `free_tier_chain()` order is now Groq, Cerebras, OpenRouter, Gemini, NVIDIA, Mistral, Together, xAI, Anthropic, Ollama: OpenRouter's free GLM 5.3 answered a 30k-token request with tools in 3 to 10 seconds, the strongest free model that is also quick.
 - OpenRouter's default models are now ones that are still free (`z-ai/glm-5.3:free`, `nvidia/nemotron-3-ultra-550b-a55b:free`, then the `openrouter/free` router); the old ones lost their `:free` versions.
 
 ### Fixed
