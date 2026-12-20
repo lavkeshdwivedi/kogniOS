@@ -177,7 +177,8 @@ class ModelChain(BaseModel):
             return RuntimeError(
                 "All models in chain exhausted: the chain has no models. free_tier_chain() adds one "
                 "model per API key it finds in the environment, so set GROQ_API_KEY (or GEMINI_API_KEY, "
-                "TOGETHER_API_KEY, XAI_API_KEY, ANTHROPIC_API_KEY) first."
+                "TOGETHER_API_KEY, XAI_API_KEY, ANTHROPIC_API_KEY), or OLLAMA_MODELS for a local "
+                "Ollama, first."
             )
         return RuntimeError(f"All models in chain exhausted. Last error: {last_err}")
 
@@ -383,6 +384,8 @@ def free_tier_chain(
     together_models: list[str] | None = None,
     xai_models: list[str] | None = None,
     anthropic_models: list[str] | None = None,
+    ollama_models: list[str] | None = None,
+    paid: bool = True,
     **model_kwargs,
 ) -> ModelChain:
     """Build a ModelChain with free-tier providers first, paid providers last.
@@ -392,8 +395,13 @@ def free_tier_chain(
     per (key, model_name) pair so each has its own cooldown bucket: a 429
     on key1/model-A does not block key2/model-A.
 
-    Default provider order: Groq -> Gemini -> Together -> xAI -> Anthropic.
+    Default provider order: Groq -> Gemini -> Together -> xAI -> Anthropic -> Ollama.
     Pass preferred="gemini" to promote that provider to the front.
+
+    Ollama is the local, keyless last resort: its models come from ollama_models
+    or the comma-separated OLLAMA_MODELS env var (none by default), served from
+    OLLAMA_BASE_URL (default http://localhost:11434/v1). With no API keys at all,
+    a chain with Ollama models still answers. paid=False leaves Anthropic out.
 
     This is a quality tradeoff, not just a cost optimization: the free-tier
     providers rarely error or rate-limit on typical workloads, so they end
@@ -412,6 +420,12 @@ def free_tier_chain(
     from .together import TogetherModel
     from .xai import XAIModel
     from .anthropic import AnthropicModel
+    from .ollama import OllamaModel
+
+    if ollama_models is None:
+        ollama_models = [
+            m.strip() for m in os.environ.get("OLLAMA_MODELS", "").split(",") if m.strip()
+        ]
 
     groq_pool = groq_models or _GROQ_MODELS
     gemini_pool = gemini_models or _GEMINI_MODELS
@@ -419,7 +433,9 @@ def free_tier_chain(
     xai_pool = xai_models or _XAI_MODELS
     anthropic_pool = anthropic_models or _ANTHROPIC_MODELS
 
-    provider_order = ["groq", "gemini", "together", "xai", "anthropic"]
+    provider_order = ["groq", "gemini", "together", "xai", "anthropic", "ollama"]
+    if not paid:
+        provider_order.remove("anthropic")
     if preferred and preferred in provider_order:
         provider_order = [preferred] + [p for p in provider_order if p != preferred]
 
@@ -445,6 +461,9 @@ def free_tier_chain(
             for key in collect_keys("ANTHROPIC_API_KEY"):
                 for name in anthropic_pool:
                     models.append(AnthropicModel(model=name, api_key=key, **model_kwargs))
+        elif provider == "ollama":
+            for name in ollama_models:
+                models.append(OllamaModel(model=name, **model_kwargs))
 
     return ModelChain(
         models,
