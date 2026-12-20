@@ -256,3 +256,105 @@ def test_free_tier_chain_ollama_from_env_only(monkeypatch):
     assert [m.model for m in free_tier_chain().models] == ["qwen3:4b", "llama3.2:3b"]
     monkeypatch.delenv("OLLAMA_MODELS")
     assert free_tier_chain().models == []
+
+
+# ── A remote Ollama (a GPU laptop that is not always on) ───────────────────────────────────────
+
+_REAL_CREATE = gw._create
+
+
+class Remote(Fake):
+    """A remote Ollama as the router sees it: a root_url to probe and a prompt limit."""
+
+    def __init__(self, model, root_url="http://laptop:11434", max_prompt_tokens=32000, **kw):
+        super().__init__(model, **kw)
+        self.root_url = root_url
+        self.max_prompt_tokens = max_prompt_tokens
+
+
+def _clear_remote(monkeypatch):
+    for v in ("OLLAMA_REMOTE_URL", "OLLAMA_REMOTE_MODELS", "OLLAMA_REMOTE_FIRST", "OLLAMA_MODELS"):
+        monkeypatch.delenv(v, raising=False)
+
+
+def test_unreachable_remote_falls_through_fast_and_is_skipped(monkeypatch):
+    """A real RemoteOllamaModel at an address nobody serves: the real openai error, no retries."""
+    import time
+
+    from kognios.models.ollama import RemoteOllamaModel
+
+    fake = gw._create
+
+    async def create(model, params):
+        if isinstance(model, RemoteOllamaModel):
+            return await _REAL_CREATE(model, params)
+        return await fake(model, params)
+
+    monkeypatch.setattr(gw, "_create", create)
+    remote = RemoteOllamaModel(model="qwen3:8b", base_url="http://127.0.0.1:9")
+    ok = Fake("cloud", answer=_answer("from cloud"))
+    c, _ = _client(remote, ok)
+    started = time.monotonic()
+    r = c.post("/v1/chat/completions", json={"messages": MSGS})
+    assert time.monotonic() - started < 3
+    assert r.headers["x-kognios-model"] == "cloud"
+    assert (
+        c.get("/health").json()["recent_refusals"][-1]["refused"] == "qwen3:8b: APIConnectionError"
+    )
+    r = c.post("/v1/chat/completions", json={"messages": MSGS})
+    assert r.headers["x-kognios-model"] == "cloud" and len(ok.calls) == 2
+
+
+def test_remote_answers_first_when_up_and_respects_its_limit():
+    remote = Remote("qwen3:8b", answer=_answer("from gpu"), max_prompt_tokens=50)
+    cloud = Fake("cloud", answer=_answer("from cloud"))
+    c, _ = _client(remote, cloud)
+    r = c.post("/v1/chat/completions", json={"messages": MSGS})
+    assert r.headers["x-kognios-model"] == "qwen3:8b"
+    big = [{"role": "user", "content": "x" * 1000}]
+    r = c.post("/v1/chat/completions", json={"messages": big})
+    assert r.headers["x-kognios-model"] == "cloud" and len(remote.calls) == 1
+
+
+def test_probe_marks_remote_down_then_up():
+    import asyncio
+
+    import httpx
+
+    remote = Remote("qwen3:8b")
+    router = gw.Router(ModelChain([remote, Fake("cloud")], min_interval=0))
+    state = {"up": False}
+
+    def handler(request):
+        assert request.url.path == "/api/version"
+        return httpx.Response(200 if state["up"] else 503, json={"version": "0.13"})
+
+    async def probe():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await gw.probe_remote(router, client)
+
+    assert asyncio.run(probe()) == {"http://laptop:11434": False}
+    assert router.candidates(10)[0].model == "cloud"
+    state["up"] = True
+    assert asyncio.run(probe()) == {"http://laptop:11434": True}
+    assert router.candidates(10)[0] is remote
+
+
+def test_free_tier_chain_puts_remote_ollama_first(monkeypatch):
+    _clear_keys(monkeypatch)
+    _clear_remote(monkeypatch)
+    monkeypatch.setenv("GROQ_API_KEY", "k")
+    monkeypatch.setenv("OLLAMA_REMOTE_URL", "http://flowx13:11434")
+    monkeypatch.setenv("OLLAMA_REMOTE_MODELS", "qwen3:14b,qwen3:8b")
+    monkeypatch.setenv("OLLAMA_MODELS", "qwen3:4b")
+    chain = free_tier_chain(groq_models=["g"])
+    assert [m.model for m in chain.models] == ["qwen3:14b", "qwen3:8b", "g", "qwen3:4b"]
+    first = chain.models[0]
+    assert type(first).__name__ == "RemoteOllamaModel"
+    assert first.base_url == "http://flowx13:11434/v1" and first.root_url == "http://flowx13:11434"
+    assert first._async_client.max_retries == 0 and first._async_client.timeout.connect == 2.0
+    monkeypatch.setenv("OLLAMA_REMOTE_FIRST", "0")
+    names = [m.model for m in free_tier_chain(groq_models=["g"]).models]
+    assert names == ["g", "qwen3:14b", "qwen3:8b", "qwen3:4b"]
+    monkeypatch.delenv("OLLAMA_REMOTE_URL")
+    assert [m.model for m in free_tier_chain(groq_models=["g"]).models] == ["g", "qwen3:4b"]
