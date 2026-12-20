@@ -122,8 +122,13 @@ def _family(model) -> tuple:
 
 
 async def _create(model, params: dict):
-    """One upstream call through the model's own OpenAI client. Patched in tests."""
-    return await model._async_client.chat.completions.create(**params)
+    """One upstream call through the model's own OpenAI client. Patched in tests.
+
+    The SDK's own retries are off: they would sit out a 429's backoff (20 to 30 seconds on a busy
+    free model) when the router can cool that model and hand the request to the next one at once.
+    """
+    client = model._async_client.with_options(max_retries=0)
+    return await client.chat.completions.create(**params)
 
 
 class _Think:
