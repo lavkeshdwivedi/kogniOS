@@ -46,10 +46,19 @@ _MISTRAL_MODELS = [
     "mistral-small-latest",
 ]
 
+# Free endpoints on build.nvidia.com, strongest first. All take tools.
+_NVIDIA_MODELS = [
+    "moonshotai/kimi-k3.1-pro",
+    "nvidia/nemotron-3-ultra-550b-a55b",
+    "z-ai/glm-5.3-flash",
+    "minimaxai/minimax-m3.1-flash",
+]
+
+# OpenRouter's ':free' list changes often; openrouter/free routes to whichever free model is up.
 _OPENROUTER_MODELS = [
-    "openai/gpt-oss-120b:free",
-    "qwen/qwen3-coder:free",
-    "deepseek/deepseek-chat-v3.1:free",
+    "z-ai/glm-5.3:free",
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "openrouter/free",
 ]
 
 _XAI_MODELS = [
@@ -193,8 +202,8 @@ class ModelChain(BaseModel):
         if not self.models:
             return RuntimeError(
                 "All models in chain exhausted: the chain has no models. free_tier_chain() adds one "
-                "model per API key it finds in the environment, so set GROQ_API_KEY (or GEMINI_API_KEY, "
-                "TOGETHER_API_KEY, XAI_API_KEY, ANTHROPIC_API_KEY), or OLLAMA_MODELS for a local "
+                "model per API key it finds in the environment, so set GROQ_API_KEY (or GEMINI_API_KEY, NVIDIA_API_KEY, "
+                "OPENROUTER_API_KEY, TOGETHER_API_KEY, XAI_API_KEY, ANTHROPIC_API_KEY), or OLLAMA_MODELS for a local "
                 "Ollama, first."
             )
         return RuntimeError(f"All models in chain exhausted. Last error: {last_err}")
@@ -403,6 +412,7 @@ def free_tier_chain(
     cerebras_models: list[str] | None = None,
     mistral_models: list[str] | None = None,
     openrouter_models: list[str] | None = None,
+    nvidia_models: list[str] | None = None,
     anthropic_models: list[str] | None = None,
     ollama_models: list[str] | None = None,
     remote_ollama_models: list[str] | None = None,
@@ -416,8 +426,10 @@ def free_tier_chain(
     per (key, model_name) pair so each has its own cooldown bucket: a 429
     on key1/model-A does not block key2/model-A.
 
-    Default provider order: Groq -> Cerebras -> Gemini -> Mistral -> OpenRouter -> Together ->
-    xAI -> Anthropic -> Ollama. Each provider's model list can be replaced with a comma-separated
+    Default provider order: Groq -> Cerebras -> NVIDIA -> Gemini -> Mistral -> OpenRouter ->
+    Together -> xAI -> Anthropic -> Ollama. NVIDIA (NVIDIA_API_KEY) and OpenRouter are the free
+    tiers with the strongest models; Cerebras and Mistral are paid or trial-only now, so they only
+    join when their keys are set. Each provider's model list can be replaced with a comma-separated
     <PROVIDER>_MODELS env var (GROQ_MODELS, GEMINI_MODELS, CEREBRAS_MODELS, ...).
     Pass preferred="gemini" to promote that provider to the front.
 
@@ -450,6 +462,7 @@ def free_tier_chain(
     from .cerebras import CerebrasModel
     from .mistral import MistralModel
     from .openrouter import OpenRouterModel
+    from .nvidia import NvidiaModel
 
     def _pool(explicit, env, default):
         """An explicit list, else a comma-separated <PROVIDER>_MODELS env var, else the default."""
@@ -481,10 +494,12 @@ def free_tier_chain(
     anthropic_pool = _pool(anthropic_models, "ANTHROPIC_MODELS", _ANTHROPIC_MODELS)
 
     # Fastest first: Groq and Cerebras answer in well under a second but cap request size on their
-    # free tiers; Gemini, Mistral and OpenRouter take long prompts.
+    # free tiers. NVIDIA comes next for its stronger models; Gemini, Mistral and OpenRouter take
+    # long prompts.
     provider_order = [
         "groq",
         "cerebras",
+        "nvidia",
         "gemini",
         "mistral",
         "openrouter",
@@ -529,6 +544,10 @@ def free_tier_chain(
             for key in collect_keys("OPENROUTER_API_KEY"):
                 for name in _pool(openrouter_models, "OPENROUTER_MODELS", _OPENROUTER_MODELS):
                     models.append(OpenRouterModel(model=name, api_key=key, **model_kwargs))
+        elif provider == "nvidia":
+            for key in collect_keys("NVIDIA_API_KEY"):
+                for name in _pool(nvidia_models, "NVIDIA_MODELS", _NVIDIA_MODELS):
+                    models.append(NvidiaModel(model=name, api_key=key, **model_kwargs))
         elif provider == "xai":
             for key in collect_keys("XAI_API_KEY"):
                 for name in xai_pool:

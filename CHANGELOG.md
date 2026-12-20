@@ -7,6 +7,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+- `NvidiaModel` for NVIDIA NIM's free endpoints (build.nvidia.com, `NVIDIA_API_KEY`), which serve stronger models than the Groq and Gemini free tiers: Kimi K3.1 Pro, Nemotron 3 Ultra, GLM 5.3 Flash and MiniMax M3.1 Flash by default. `free_tier_chain()` tries it after Groq and Cerebras, before Gemini.
+
+### Changed
+- OpenRouter's default models are now ones that are still free (`z-ai/glm-5.3:free`, `nvidia/nemotron-3-ultra-550b-a55b:free`, then the `openrouter/free` router); the old ones lost their `:free` versions.
+
 ### Fixed
 - Gateway, from the review of #10: thinking tags split across stream chunks no longer leak or drop the answer; each choice of `n > 1` keeps its own state, and `n`, penalties, `logprobs`, `logit_bias`, `user` and `reasoning_effort` pass through; a probe that finds a machine up no longer cuts a 429 cooldown short; a large `max_tokens` no longer marks a model too small for modest requests; a model's own defaults (`free_tier_chain(max_tokens=...)`) apply; bad JSON is a 400, not a 500; `--paid` Anthropic goes through its adapter; `--min-interval` spaces calls to the same model; a stream or answer that says nothing falls back to the next model; the refusal log is bounded.
 

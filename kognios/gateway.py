@@ -8,7 +8,7 @@ resort, behind one address and one key.
     OPENAI_BASE_URL=http://localhost:8808/v1  OPENAI_API_KEY=<gateway key>
 
 Requests are passed through to the first model that accepts them, in the OpenAI format, so every
-model in the chain must speak it: Groq, Gemini, Cerebras, Mistral, OpenRouter, Together, xAI and
+model in the chain must speak it: Groq, Gemini, NVIDIA, Cerebras, Mistral, OpenRouter, Together, xAI and
 Ollama all do. A model that cannot (Anthropic, with --paid) is answered through its own adapter.
 
 Streaming is real: the first model that accepts streams straight through, token by token. A fallback

@@ -441,7 +441,7 @@ def serve(
 @click.option(
     "--preferred",
     default=None,
-    help="Provider to try first: groq, cerebras, gemini, mistral, openrouter, together, xai, ollama.",
+    help="Provider to try first: groq, cerebras, nvidia, gemini, mistral, openrouter, together, xai, ollama.",
 )
 @click.option(
     "--paid",
