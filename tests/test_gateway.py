@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -21,7 +22,7 @@ class Fake:
 
     def __init__(self, model, answer=None, exc=None, chunks=None):
         self.model = model
-        self._async_client = object()
+        self._async_client = SimpleNamespace(chat=None)  # shaped like openai.AsyncOpenAI
         self.answer, self.exc, self.chunks = answer, exc, chunks
         self.calls = []
 
@@ -371,3 +372,197 @@ def test_ollama_models_are_asked_not_to_think():
         == "none"
     )
     assert "reasoning_effort" not in gw._params(Fake("cloud"), {"messages": MSGS}, False)
+
+
+# ── Review fixes (Copilot on #10) ──────────────────────────────────────────────────────────────
+
+
+def _stream_text(r) -> str:
+    events = [line[6:] for line in r.text.splitlines() if line.startswith("data: ")]
+    assert events[-1] == "[DONE]"
+    return "".join(
+        c["delta"].get("content", "") for e in events[:-1] for c in json.loads(e).get("choices", [])
+    )
+
+
+@pytest.mark.parametrize(
+    "parts, expected",
+    [
+        (["<thi", "nk>secret</think>Hi"], "Hi"),
+        (["<think>secret</thi", "nk>Hi"], "Hi"),
+        (["a <", "b"], "a <b"),
+        (["5 <", "= 6"], "5 <= 6"),
+        (["ends with <th"], "ends with <th"),
+    ],
+)
+def test_think_tags_split_across_chunks(parts, expected):
+    chunks = [_chunk(p) for p in parts] + [_chunk(None, "stop")]
+    c, _ = _client(Fake("m1", chunks=chunks))
+    assert (
+        _stream_text(c.post("/v1/chat/completions", json={"messages": MSGS, "stream": True}))
+        == expected
+    )
+
+
+def test_each_choice_keeps_its_own_think_state_and_n_passes_through():
+    def two(content, i):
+        return {
+            "id": "c",
+            "object": "chat.completion.chunk",
+            "choices": [{"index": i, "delta": {"content": content}, "finish_reason": None}],
+        }
+
+    chunks = [two("<think>x", 0), two("B", 1), two("</think>A", 0)]
+    m = Fake("m1", chunks=chunks)
+    c, _ = _client(m)
+    r = c.post("/v1/chat/completions", json={"messages": MSGS, "stream": True, "n": 2})
+    by_choice = {}
+    for line in r.text.splitlines():
+        if line.startswith("data: {"):
+            for ch in json.loads(line[6:])["choices"]:
+                by_choice[ch["index"]] = by_choice.get(ch["index"], "") + ch["delta"].get(
+                    "content", ""
+                )
+    assert by_choice == {0: "A", 1: "B"} and m.calls[0]["n"] == 2
+
+
+def test_probe_finding_a_machine_up_keeps_a_rate_limit():
+    import asyncio
+
+    import httpx
+
+    remote = Remote("qwen3:1.7b", exc=Err(429))
+    router = gw.Router(ModelChain([remote, Fake("cloud")], min_interval=0))
+    router.refused(remote, Err(429), 10)
+
+    async def probe():
+        transport = httpx.MockTransport(lambda req: httpx.Response(200, json={"version": "1"}))
+        async with httpx.AsyncClient(transport=transport) as client:
+            return await gw.probe_remote(router, client)
+
+    assert asyncio.run(probe()) == {"http://laptop:11434": True}
+    assert router.candidates(10)[0].model == "cloud"
+
+
+def test_a_big_answer_budget_does_not_mark_the_model_too_small_for_modest_ones():
+    m = Fake("groq-x", exc=Err(413, "Request too large"))
+    other = Fake("other", answer=_answer("ok"))
+    c, _ = _client(m, other)
+    c.post("/v1/chat/completions", json={"messages": MSGS, "max_tokens": 100000})
+    m.exc, m.answer = None, _answer("small ok")
+    r = c.post("/v1/chat/completions", json={"messages": MSGS, "max_tokens": 50})
+    assert r.headers["x-kognios-model"] == "groq-x"
+
+
+def test_model_defaults_apply_unless_the_request_says_otherwise():
+    m = Fake("m1", answer=_answer("ok"))
+    m.kwargs = {"max_tokens": 400, "temperature": 0.25, "api_base": "ignored"}
+    c, _ = _client(m)
+    c.post("/v1/chat/completions", json={"messages": MSGS, "temperature": 0.9})
+    sent = m.calls[0]
+    assert sent["max_tokens"] == 400 and sent["temperature"] == 0.9 and "api_base" not in sent
+
+
+@pytest.mark.parametrize("raw", ["{not json", "[]", "null", '{"messages": "hi"}'])
+def test_bad_bodies_are_400_without_calling_a_model(raw):
+    m = Fake("m1", answer=_answer("ok"))
+    c, _ = _client(m)
+    r = c.post("/v1/chat/completions", content=raw, headers={"Content-Type": "application/json"})
+    assert r.status_code == 400 and m.calls == []
+
+
+def test_a_client_without_chat_completions_goes_through_the_adapter():
+    class AnthropicLike:
+        model = "claude"
+        _async_client = SimpleNamespace(messages=None)  # like anthropic.AsyncAnthropic
+
+        def complete(self, messages, tools=None, **kw):
+            return ModelResponse(content="from adapter")
+
+    c, _ = _client(AnthropicLike())
+    r = c.post("/v1/chat/completions", json={"messages": MSGS})
+    assert r.json()["choices"][0]["message"]["content"] == "from adapter"
+
+
+def test_min_interval_spaces_calls_to_one_model_but_not_fallbacks():
+    import time
+
+    m = Fake("m1", answer=_answer("ok"))
+    chain = ModelChain([m], min_interval=0.4)
+    c = TestClient(gw.create_app(chain))
+    started = time.monotonic()
+    for _ in range(3):
+        c.post("/v1/chat/completions", json={"messages": MSGS})
+    assert time.monotonic() - started >= 0.75
+
+    dead, ok = Fake("dead", exc=Err(401)), Fake("ok", answer=_answer("ok"))
+    c = TestClient(gw.create_app(ModelChain([dead, ok], min_interval=5)))
+    started = time.monotonic()
+    assert c.post("/v1/chat/completions", json={"messages": MSGS}).status_code == 200
+    assert time.monotonic() - started < 1
+
+
+@pytest.mark.parametrize("ending", ["error", "end"])
+def test_a_stream_that_says_nothing_falls_back(ending):
+    class Broken:
+        def __init__(self):
+            self.sent = False
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            if not self.sent:
+                self.sent = True
+                return Dumpable(_chunk("", role="assistant"))
+            if ending == "error":
+                raise Err(500, "upstream died")
+            raise StopAsyncIteration
+
+    quiet = Fake("quiet")
+    ok = Fake("ok", chunks=[_chunk("hello", "stop")])
+
+    async def create(model, params):
+        model.calls.append(params)
+        return Broken() if model is quiet else _aiter([Dumpable(x) for x in model.chunks])
+
+    gw_create = gw._create
+    gw._create = create
+    try:
+        c, _ = _client(quiet, ok)
+        r = c.post("/v1/chat/completions", json={"messages": MSGS, "stream": True})
+    finally:
+        gw._create = gw_create
+    assert r.headers["x-kognios-model"] == "ok" and _stream_text(r) == "hello"
+
+
+def test_an_empty_answer_falls_back_but_a_content_filter_stop_does_not():
+    empty = Fake("empty", answer=_answer("<think>only thinking</think>"))
+    ok = Fake("ok", answer=_answer("real"))
+    c, _ = _client(empty, ok)
+    assert (
+        c.post("/v1/chat/completions", json={"messages": MSGS}).headers["x-kognios-model"] == "ok"
+    )
+
+    filtered = _answer(None)
+    filtered["choices"][0]["finish_reason"] = "content_filter"
+    c, _ = _client(Fake("strict", answer=filtered), Fake("ok", answer=_answer("real")))
+    assert (
+        c.post("/v1/chat/completions", json={"messages": MSGS}).headers["x-kognios-model"]
+        == "strict"
+    )
+
+
+def test_refusal_log_is_bounded():
+    c, _ = _client(Fake("busy", exc=Err(500)), Fake("ok", answer=_answer("ok")))
+    for _ in range(gw.REFUSALS_KEPT + 20):
+        c.post("/v1/chat/completions", json={"messages": MSGS})
+    assert len(c.get("/health").json()["recent_refusals"]) == 10
+    log = next(
+        cell.cell_contents
+        for route in c.app.routes
+        if getattr(route, "path", "") == "/health"
+        for cell in (route.endpoint.__closure__ or ())
+        if isinstance(cell.cell_contents, list)
+    )
+    assert len(log) == gw.REFUSALS_KEPT

@@ -7,6 +7,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+- Gateway, from the review of #10: thinking tags split across stream chunks no longer leak or drop the answer; each choice of `n > 1` keeps its own state, and `n`, penalties, `logprobs`, `logit_bias`, `user` and `reasoning_effort` pass through; a probe that finds a machine up no longer cuts a 429 cooldown short; a large `max_tokens` no longer marks a model too small for modest requests; a model's own defaults (`free_tier_chain(max_tokens=...)`) apply; bad JSON is a 400, not a 500; `--paid` Anthropic goes through its adapter; `--min-interval` spaces calls to the same model; a stream or answer that says nothing falls back to the next model; the refusal log is bounded.
+
 ### Added
 - **OpenAI-compatible gateway**: `kognios gateway` serves `free_tier_chain()` at `/v1/chat/completions` and `/v1/models`, with tools, streaming and an optional bearer key (`--key` or `KOGNIOS_GATEWAY_KEY`). `kognios.gateway.create_app(chain)` builds the same app around any chain.
 - `free_tier_chain()` takes `ollama_models` (or `OLLAMA_MODELS`) and puts those local models last as a keyless fallback, and `paid=False` to leave Anthropic out.
