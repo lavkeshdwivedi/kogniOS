@@ -352,7 +352,10 @@ def test_free_tier_chain_puts_remote_ollama_first(monkeypatch):
     assert [m.model for m in chain.models] == ["qwen3:14b", "qwen3:8b", "g", "qwen3:4b"]
     first = chain.models[0]
     assert type(first).__name__ == "RemoteOllamaModel"
-    assert first.base_url == "http://gpu-laptop:11434/v1" and first.root_url == "http://gpu-laptop:11434"
+    assert (
+        first.base_url == "http://gpu-laptop:11434/v1"
+        and first.root_url == "http://gpu-laptop:11434"
+    )
     assert first._async_client.max_retries == 0 and first._async_client.timeout.connect == 2.0
     monkeypatch.setenv("OLLAMA_REMOTE_FIRST", "0")
     names = [m.model for m in free_tier_chain(groq_models=["g"]).models]
