@@ -35,6 +35,23 @@ _TOGETHER_MODELS = [
     "meta-llama/Llama-3.3-70B-Instruct-Turbo",
 ]
 
+_CEREBRAS_MODELS = [
+    "gpt-oss-120b",
+    "qwen-3-235b-a22b-instruct-2507",
+    "llama-3.3-70b",
+]
+
+_MISTRAL_MODELS = [
+    "mistral-medium-latest",
+    "mistral-small-latest",
+]
+
+_OPENROUTER_MODELS = [
+    "openai/gpt-oss-120b:free",
+    "qwen/qwen3-coder:free",
+    "deepseek/deepseek-chat-v3.1:free",
+]
+
 _XAI_MODELS = [
     "grok-4.7",
     "grok-4.5",
@@ -165,7 +182,7 @@ class ModelChain(BaseModel):
 
     def _is_dead_error(self, exc: Exception) -> bool:
         sc = getattr(exc, "status_code", None)
-        if sc in (401, 403, 404):
+        if sc in (401, 402, 403, 404):
             return True
         if sc == 400:
             msg = str(exc).lower()
@@ -383,6 +400,9 @@ def free_tier_chain(
     gemini_models: list[str] | None = None,
     together_models: list[str] | None = None,
     xai_models: list[str] | None = None,
+    cerebras_models: list[str] | None = None,
+    mistral_models: list[str] | None = None,
+    openrouter_models: list[str] | None = None,
     anthropic_models: list[str] | None = None,
     ollama_models: list[str] | None = None,
     paid: bool = True,
@@ -395,7 +415,9 @@ def free_tier_chain(
     per (key, model_name) pair so each has its own cooldown bucket: a 429
     on key1/model-A does not block key2/model-A.
 
-    Default provider order: Groq -> Gemini -> Together -> xAI -> Anthropic -> Ollama.
+    Default provider order: Groq -> Cerebras -> Gemini -> Mistral -> OpenRouter -> Together ->
+    xAI -> Anthropic -> Ollama. Each provider's model list can be replaced with a comma-separated
+    <PROVIDER>_MODELS env var (GROQ_MODELS, GEMINI_MODELS, CEREBRAS_MODELS, ...).
     Pass preferred="gemini" to promote that provider to the front.
 
     Ollama is the local, keyless last resort: its models come from ollama_models
@@ -419,6 +441,17 @@ def free_tier_chain(
     from .gemini import GeminiModel
     from .together import TogetherModel
     from .xai import XAIModel
+    from .cerebras import CerebrasModel
+    from .mistral import MistralModel
+    from .openrouter import OpenRouterModel
+
+    def _pool(explicit, env, default):
+        """An explicit list, else a comma-separated <PROVIDER>_MODELS env var, else the default."""
+        if explicit:
+            return explicit
+        listed = [m.strip() for m in os.environ.get(env, "").split(",") if m.strip()]
+        return listed or default
+
     from .anthropic import AnthropicModel
     from .ollama import OllamaModel
 
@@ -427,13 +460,25 @@ def free_tier_chain(
             m.strip() for m in os.environ.get("OLLAMA_MODELS", "").split(",") if m.strip()
         ]
 
-    groq_pool = groq_models or _GROQ_MODELS
-    gemini_pool = gemini_models or _GEMINI_MODELS
-    together_pool = together_models or _TOGETHER_MODELS
-    xai_pool = xai_models or _XAI_MODELS
-    anthropic_pool = anthropic_models or _ANTHROPIC_MODELS
+    groq_pool = _pool(groq_models, "GROQ_MODELS", _GROQ_MODELS)
+    gemini_pool = _pool(gemini_models, "GEMINI_MODELS", _GEMINI_MODELS)
+    together_pool = _pool(together_models, "TOGETHER_MODELS", _TOGETHER_MODELS)
+    xai_pool = _pool(xai_models, "XAI_MODELS", _XAI_MODELS)
+    anthropic_pool = _pool(anthropic_models, "ANTHROPIC_MODELS", _ANTHROPIC_MODELS)
 
-    provider_order = ["groq", "gemini", "together", "xai", "anthropic", "ollama"]
+    # Fastest first: Groq and Cerebras answer in well under a second but cap request size on their
+    # free tiers; Gemini, Mistral and OpenRouter take long prompts.
+    provider_order = [
+        "groq",
+        "cerebras",
+        "gemini",
+        "mistral",
+        "openrouter",
+        "together",
+        "xai",
+        "anthropic",
+        "ollama",
+    ]
     if not paid:
         provider_order.remove("anthropic")
     if preferred and preferred in provider_order:
@@ -453,6 +498,18 @@ def free_tier_chain(
             for key in collect_keys("TOGETHER_API_KEY"):
                 for name in together_pool:
                     models.append(TogetherModel(model=name, api_key=key, **model_kwargs))
+        elif provider == "cerebras":
+            for key in collect_keys("CEREBRAS_API_KEY"):
+                for name in _pool(cerebras_models, "CEREBRAS_MODELS", _CEREBRAS_MODELS):
+                    models.append(CerebrasModel(model=name, api_key=key, **model_kwargs))
+        elif provider == "mistral":
+            for key in collect_keys("MISTRAL_API_KEY"):
+                for name in _pool(mistral_models, "MISTRAL_MODELS", _MISTRAL_MODELS):
+                    models.append(MistralModel(model=name, api_key=key, **model_kwargs))
+        elif provider == "openrouter":
+            for key in collect_keys("OPENROUTER_API_KEY"):
+                for name in _pool(openrouter_models, "OPENROUTER_MODELS", _OPENROUTER_MODELS):
+                    models.append(OpenRouterModel(model=name, api_key=key, **model_kwargs))
         elif provider == "xai":
             for key in collect_keys("XAI_API_KEY"):
                 for name in xai_pool:
