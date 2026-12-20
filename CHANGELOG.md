@@ -15,6 +15,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - OpenRouter's default models are now ones that are still free (`z-ai/glm-5.3:free`, `nvidia/nemotron-3-ultra-550b-a55b:free`, then the `openrouter/free` router); the old ones lost their `:free` versions.
 
 ### Fixed
+- The gateway turns off the OpenAI SDK's own retries, so a rate-limited model hands the request to the next one at once instead of sitting out 20 to 30 seconds of backoff first.
 - Gateway, from the review of #10: thinking tags split across stream chunks no longer leak or drop the answer; each choice of `n > 1` keeps its own state, and `n`, penalties, `logprobs`, `logit_bias`, `user` and `reasoning_effort` pass through; a probe that finds a machine up no longer cuts a 429 cooldown short; a large `max_tokens` no longer marks a model too small for modest requests; a model's own defaults (`free_tier_chain(max_tokens=...)`) apply; bad JSON is a 400, not a 500; `--paid` Anthropic goes through its adapter; `--min-interval` spaces calls to the same model; a stream or answer that says nothing falls back to the next model; the refusal log is bounded.
 
 ### Added
