@@ -6,7 +6,7 @@ from .openai import OpenAIModel
 
 
 class CerebrasModel(OpenAIModel):
-    """Cerebras Inference via its OpenAI-compatible API. Very fast, with a free tier."""
+    """Cerebras Inference via its OpenAI-compatible API. Very fast; a paid or trial key since July 2026."""
 
     def __init__(self, model: str = "gpt-oss-120b", api_key: str | None = None, **kwargs):
         super().__init__(

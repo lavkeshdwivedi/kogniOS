@@ -86,6 +86,8 @@ Requires **Python ≥ 3.11** and at least one provider key:
 | OpenAI | `OPENAI_API_KEY` |
 | Groq | `GROQ_API_KEY` |
 | Google Gemini | `GEMINI_API_KEY` |
+| NVIDIA NIM (free) | `NVIDIA_API_KEY` |
+| OpenRouter (`:free` models) | `OPENROUTER_API_KEY` |
 | Mistral | `MISTRAL_API_KEY` |
 | Cohere | `COHERE_API_KEY` |
 | AWS Bedrock | `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY` |
@@ -332,6 +334,7 @@ from kognios.models.cohere    import CohereModel
 from kognios.models.bedrock   import BedrockModel
 from kognios.models.xai       import XAIModel
 from kognios.models.together  import TogetherModel
+from kognios.models.nvidia    import NvidiaModel
 
 model = AnthropicModel(model="claude-sonnet-5-5")
 model = OpenAIModel(model="gpt-6.1-sol")
@@ -343,6 +346,7 @@ model = CohereModel(model="command-a-plus-05-2026")                     # COHERE
 model = BedrockModel(model="anthropic.claude-3-7-sonnet-20250219-v1:0") # AWS_* env vars
 model = XAIModel(model="grok-4.7")                                        # XAI_API_KEY
 model = TogetherModel(model="deepseek-ai/DeepSeek-V4.1-Flash")           # TOGETHER_API_KEY
+model = NvidiaModel(model="moonshotai/kimi-k3.1-pro")                    # NVIDIA_API_KEY, free
 ```
 
 All providers share the same `BaseModel` interface; one line to swap.
@@ -356,8 +360,8 @@ Chain providers so a 429 on Groq auto-falls over to Gemini, Together, xAI, or An
 ```python
 from kognios import Agent, free_tier_chain
 
-# Reads GROQ_API_KEY[_N], GEMINI_API_KEY[_N], TOGETHER_API_KEY[_N],
-# XAI_API_KEY[_N], ANTHROPIC_API_KEY[_N] from environment.
+# Reads GROQ_API_KEY[_N], NVIDIA_API_KEY[_N], GEMINI_API_KEY[_N], OPENROUTER_API_KEY[_N],
+# TOGETHER_API_KEY[_N], XAI_API_KEY[_N], ANTHROPIC_API_KEY[_N] (and more) from environment.
 # One model instance per (key, model) pair, each with its own cooldown bucket.
 # Local Ollama models (ollama_models=[...] or OLLAMA_MODELS) go last, as the keyless fallback.
 chain = free_tier_chain(preferred="groq", ollama_models=["qwen3:4b"])
@@ -490,7 +494,7 @@ them and stream token by token; a fallback happens only before the first token. 
 as it goes: a bad key or no credit retires a model, a 429 cools it down, a "request too large"
 skips that model for requests that size, and local models are skipped for prompts over
 `--local-max-tokens`. `GET /health` shows what was refused. Set `GEMINI_MODELS`,
-`CEREBRAS_MODELS` and so on to reorder a provider's models, for example lite models first for
+`NVIDIA_MODELS` and so on to reorder a provider's models, for example lite models first for
 speed. With no free-tier keys set, the Ollama models answer everything. Anthropic is left out unless
 `--paid`, because requests are passed through in OpenAI format.
 

@@ -228,6 +228,7 @@ def _clear_keys(monkeypatch):
         "CEREBRAS",
         "MISTRAL",
         "OPENROUTER",
+        "NVIDIA",
     ):
         monkeypatch.delenv(f"{p}_API_KEY", raising=False)
         monkeypatch.delenv(f"{p}_MODELS", raising=False)
@@ -236,7 +237,7 @@ def _clear_keys(monkeypatch):
 
 def test_free_tier_chain_order(monkeypatch):
     _clear_keys(monkeypatch)
-    for p in ("GROQ", "CEREBRAS", "GEMINI", "MISTRAL", "OPENROUTER", "ANTHROPIC"):
+    for p in ("GROQ", "CEREBRAS", "NVIDIA", "GEMINI", "MISTRAL", "OPENROUTER", "ANTHROPIC"):
         monkeypatch.setenv(f"{p}_API_KEY", "k")
     monkeypatch.setenv("CEREBRAS_MODELS", "cb")
     chain = free_tier_chain(
@@ -244,10 +245,11 @@ def test_free_tier_chain_order(monkeypatch):
         gemini_models=["ge"],
         mistral_models=["mi"],
         openrouter_models=["or"],
+        nvidia_models=["nv"],
         anthropic_models=["a"],
         ollama_models=["q"],
     )
-    assert [m.model for m in chain.models] == ["g", "cb", "ge", "mi", "or", "a", "q"]
+    assert [m.model for m in chain.models] == ["g", "cb", "or", "ge", "nv", "mi", "a", "q"]
     assert "a" not in [m.model for m in free_tier_chain(groq_models=["g"], paid=False).models]
 
 
