@@ -358,3 +358,16 @@ def test_free_tier_chain_puts_remote_ollama_first(monkeypatch):
     assert names == ["g", "qwen3:14b", "qwen3:8b", "qwen3:4b"]
     monkeypatch.delenv("OLLAMA_REMOTE_URL")
     assert [m.model for m in free_tier_chain(groq_models=["g"]).models] == ["g", "qwen3:4b"]
+
+
+def test_ollama_models_are_asked_not_to_think():
+    from kognios.models.ollama import OllamaModel as RealOllama
+    from kognios.models.ollama import RemoteOllamaModel
+
+    remote = RemoteOllamaModel(model="qwen3:1.7b", base_url="http://laptop:11434")
+    assert gw._params(remote, {"messages": MSGS}, False)["reasoning_effort"] == "none"
+    assert (
+        gw._params(RealOllama(model="qwen3:4b"), {"messages": MSGS}, False)["reasoning_effort"]
+        == "none"
+    )
+    assert "reasoning_effort" not in gw._params(Fake("cloud"), {"messages": MSGS}, False)

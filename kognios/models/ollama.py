@@ -6,7 +6,14 @@ from .openai import OpenAIModel
 
 
 class OllamaModel(OpenAIModel):
-    """Local Ollama model via its OpenAI-compatible API."""
+    """Local Ollama model via its OpenAI-compatible API.
+
+    The gateway asks it to answer without thinking (reasoning_effort "none"), because a small
+    model's thinking eats a short answer's whole token budget and the reply comes back empty.
+    OLLAMA_THINK=1 lets it think.
+    """
+
+    reasoning_effort: str | None = None if os.environ.get("OLLAMA_THINK") == "1" else "none"
 
     def __init__(
         self,

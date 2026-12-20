@@ -195,6 +195,9 @@ def _params(model, body: dict, stream: bool) -> dict:
             p[k] = body[k]
     if stream and body.get("stream_options"):
         p["stream_options"] = body["stream_options"]
+    forced = getattr(model, "reasoning_effort", None)
+    if isinstance(forced, str):  # Ollama: answer without thinking
+        p["reasoning_effort"] = forced
     return p
 
 
