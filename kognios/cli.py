@@ -408,6 +408,86 @@ def serve(
     uvicorn.run(app, host=host, port=port)
 
 
+@cli.command()
+@click.option("--host", default="127.0.0.1", show_default=True, help="Address to bind.")
+@click.option("--port", default=8808, show_default=True, type=int)
+@click.option(
+    "--key",
+    envvar="KOGNIOS_GATEWAY_KEY",
+    default=None,
+    help="Bearer key every /v1 request must send (env KOGNIOS_GATEWAY_KEY). Set one when binding beyond loopback.",
+)
+@click.option(
+    "--ollama",
+    "ollama_models",
+    multiple=True,
+    help="Local Ollama model to fall back to, repeatable. Default: OLLAMA_MODELS (comma separated).",
+)
+@click.option(
+    "--preferred", default=None, help="Provider to try first: groq, gemini, together, xai, ollama."
+)
+@click.option(
+    "--paid",
+    is_flag=True,
+    help="Also use Anthropic (paid, and not OpenAI-format: tool calls may fail).",
+)
+@click.option(
+    "--min-interval",
+    default=0.5,
+    show_default=True,
+    type=float,
+    help="Seconds between outbound calls.",
+)
+def gateway(host, port, key, ollama_models, preferred, paid, min_interval):
+    """Serve the free-tier-first model chain as an OpenAI-compatible API.
+
+    Point any OpenAI client at http://HOST:PORT/v1. Groq, Gemini, Together and xAI are used for
+    every key found in the environment (GROQ_API_KEY, GROQ_API_KEY_2, ...), then the local Ollama
+    models. With no keys at all, Ollama answers everything.
+
+    Requires: pip install 'kognios[serve]'
+
+    \b
+    Example:
+        kognios gateway --ollama qwen3:4b
+        curl http://localhost:8808/v1/chat/completions -H 'Content-Type: application/json' \\
+             -d '{"model": "kognios", "messages": [{"role": "user", "content": "hi"}]}'
+    """
+    try:
+        import uvicorn
+    except ImportError:
+        raise click.ClickException("fastapi and uvicorn are required: pip install 'kognios[serve]'")
+
+    from .gateway import create_app
+    from .models.chain import free_tier_chain
+
+    chain = free_tier_chain(
+        preferred=preferred,
+        min_interval=min_interval,
+        ollama_models=list(ollama_models) or None,
+        paid=paid,
+    )
+    if not chain.models:
+        raise click.ClickException(
+            "No models: set a free-tier key (GROQ_API_KEY, GEMINI_API_KEY, TOGETHER_API_KEY, "
+            "XAI_API_KEY) or pass --ollama MODEL."
+        )
+    if host not in ("127.0.0.1", "localhost", "::1") and not key:
+        click.echo(
+            click.style(
+                f"Warning: {host} without --key lets anyone who can reach it use your keys.",
+                fg="yellow",
+            )
+        )
+
+    names = [getattr(m, "model", type(m).__name__) for m in chain.models]
+    click.echo(
+        click.style(f"Kognios gateway on http://{host}:{port}/v1  ({len(names)} models)", fg="cyan")
+    )
+    click.echo(click.style("  " + " -> ".join(names), fg="bright_black"))
+    uvicorn.run(create_app(chain, api_key=key), host=host, port=port)
+
+
 def main():
     cli()
 

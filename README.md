@@ -359,7 +359,8 @@ from kognios import Agent, free_tier_chain
 # Reads GROQ_API_KEY[_N], GEMINI_API_KEY[_N], TOGETHER_API_KEY[_N],
 # XAI_API_KEY[_N], ANTHROPIC_API_KEY[_N] from environment.
 # One model instance per (key, model) pair, each with its own cooldown bucket.
-chain = free_tier_chain(preferred="groq")
+# Local Ollama models (ollama_models=[...] or OLLAMA_MODELS) go last, as the keyless fallback.
+chain = free_tier_chain(preferred="groq", ollama_models=["qwen3:4b"])
 agent = Agent(model=chain, tools=[...])
 ```
 
@@ -467,6 +468,27 @@ curl -X POST http://localhost:8000/run \
      -d '{"message": "What is the capital of France?"}'
 # → {"response": "Paris.", "usage": {"input_tokens": 12, "output_tokens": 3}}
 ```
+
+### OpenAI-compatible gateway
+
+`kognios gateway` serves the free-tier chain as an OpenAI Chat Completions API, so any OpenAI client
+(OpenBot, LangChain, the `openai` SDK) gets the failover behind one address and one key:
+
+```bash
+pip install 'kognios[serve]'
+KOGNIOS_GATEWAY_KEY=change-me kognios gateway --ollama qwen3:4b    # http://127.0.0.1:8808/v1
+```
+
+```python
+client = openai.OpenAI(base_url="http://127.0.0.1:8808/v1", api_key="change-me")
+client.chat.completions.create(model="kognios", messages=[{"role": "user", "content": "hi"}])
+```
+
+Whatever model a request names, the chain answers; the model that did is in `system_fingerprint`
+and the `x-kognios-model` header. Tools and tool results pass through, and `stream: true` works
+(the answer is produced first, then streamed, so a fallback never cuts a stream short). With no
+free-tier keys set, the Ollama models answer everything. Anthropic is left out unless `--paid`,
+because requests are passed through in OpenAI format.
 
 ---
 

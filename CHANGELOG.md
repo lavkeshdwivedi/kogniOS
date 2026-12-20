@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+- **OpenAI-compatible gateway**: `kognios gateway` serves `free_tier_chain()` at `/v1/chat/completions` and `/v1/models`, with tools, streaming and an optional bearer key (`--key` or `KOGNIOS_GATEWAY_KEY`). `kognios.gateway.create_app(chain)` builds the same app around any chain.
+- `free_tier_chain()` takes `ollama_models` (or `OLLAMA_MODELS`) and puts those local models last as a keyless fallback, and `paid=False` to leave Anthropic out.
+
 ---
 
 ## [1.7.0] - 2026-12-10
