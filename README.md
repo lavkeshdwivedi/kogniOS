@@ -359,7 +359,8 @@ from kognios import Agent, free_tier_chain
 # Reads GROQ_API_KEY[_N], GEMINI_API_KEY[_N], TOGETHER_API_KEY[_N],
 # XAI_API_KEY[_N], ANTHROPIC_API_KEY[_N] from environment.
 # One model instance per (key, model) pair, each with its own cooldown bucket.
-chain = free_tier_chain(preferred="groq")
+# Local Ollama models (ollama_models=[...] or OLLAMA_MODELS) go last, as the keyless fallback.
+chain = free_tier_chain(preferred="groq", ollama_models=["qwen3:4b"])
 agent = Agent(model=chain, tools=[...])
 ```
 
@@ -467,6 +468,41 @@ curl -X POST http://localhost:8000/run \
      -d '{"message": "What is the capital of France?"}'
 # → {"response": "Paris.", "usage": {"input_tokens": 12, "output_tokens": 3}}
 ```
+
+### OpenAI-compatible gateway
+
+`kognios gateway` serves the free-tier chain as an OpenAI Chat Completions API, so any OpenAI client
+(OpenBot, LangChain, the `openai` SDK) gets the failover behind one address and one key:
+
+```bash
+pip install 'kognios[serve]'
+KOGNIOS_GATEWAY_KEY=change-me kognios gateway --ollama qwen3:4b    # http://127.0.0.1:8808/v1
+```
+
+```python
+client = openai.OpenAI(base_url="http://127.0.0.1:8808/v1", api_key="change-me")
+client.chat.completions.create(model="kognios", messages=[{"role": "user", "content": "hi"}])
+```
+
+Whatever model a request names, the chain answers; the model that did is in `system_fingerprint`
+and the `x-kognios-model` header. Requests pass through unchanged to the first model that accepts
+them and stream token by token; a fallback happens only before the first token. The gateway learns
+as it goes: a bad key or no credit retires a model, a 429 cools it down, a "request too large"
+skips that model for requests that size, and local models are skipped for prompts over
+`--local-max-tokens`. `GET /health` shows what was refused. Set `GEMINI_MODELS`,
+`CEREBRAS_MODELS` and so on to reorder a provider's models, for example lite models first for
+speed. With no free-tier keys set, the Ollama models answer everything. Anthropic is left out unless
+`--paid`, because requests are passed through in OpenAI format.
+
+An Ollama on another machine, such as a laptop with a GPU, can go first while it is on:
+
+```bash
+OLLAMA_REMOTE_URL=http://gpu-laptop:11434 OLLAMA_REMOTE_MODELS=qwen3:8b kognios gateway --ollama qwen3:4b
+```
+
+The gateway checks it every 15 seconds and skips it while it doesn't answer, so a laptop that is
+asleep or away costs nothing. Prompts over `OLLAMA_REMOTE_MAX_TOKENS` (default 32000) go past it;
+match that to the context length its server runs with (`OLLAMA_CONTEXT_LENGTH` on that machine).
 
 ---
 
